@@ -35,18 +35,13 @@ agent = create_react_agent(
 )
 
 async def ask_agent(query: str):
-    try:
-        result = await agent.ainvoke(
-            {
-                "messages": [
-                    ("system", system_prompt),  
-                    ("user", query)
-                ]
-            },
-            config={"recursion_limit": 6},
-        )
-        return result["messages"][-1].content
-    except Exception as e:
-        import traceback
-        print("AGENT ERROR:", traceback.format_exc())
-        return f"Error: {str(e)}"
+    result = await agent.ainvoke(
+        {
+            "messages": [
+                ("system", system_prompt),
+                ("user", query)
+            ]
+        },
+        config={"recursion_limit": 6},
+    )
+    return result["messages"][-1].content

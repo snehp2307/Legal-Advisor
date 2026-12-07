@@ -1,11 +1,8 @@
 import json
-from qdrant_client.models import VectorParams, Distance
-from langchain_experimental.text_splitter import SemanticChunker
-from langchain_huggingface import HuggingFaceEmbeddings
+from pathlib import Path
 
-from app.models.embedding import EmbeddingModel
-from app.services.vector_store import client
-from app.utils.config import COLLECTION_NAME
+DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+SOURCES = ("constitution", "bns", "crpc", "cpc", "ida", "mva", "iea", "nia")
 
 
 def get_semantic_chunks(text: str, chunker) -> list[str]:
@@ -14,93 +11,46 @@ def get_semantic_chunks(text: str, chunker) -> list[str]:
     try:
         docs = chunker.create_documents([text])
         return [doc.page_content for doc in docs if doc.page_content.strip()]
-    except:
+    except Exception:
         return [text]
 
 
 def normalize_data(data, source):
+    if source not in SOURCES:
+        raise ValueError(f"Unsupported corpus: {source}")
+    is_article = source == "constitution"
+    legacy_fields = source in {"crpc", "iea", "nia"}
     normalized = []
     for item in data:
-        try:
-            if source == "constitution":
-                normalized.append({
-                    "type": "constitution",
-                    "id": f"Article {item['article']}",
-                    "title": item["title"],
-                    "text": item["description"]
-                })
-            elif source == "bns":
-                normalized.append({
-                    "type": "bns",
-                    "id": f"Section {item['section']}",
-                    "title": item["title"],
-                    "text": item["description"]
-                })
-            elif source == "crpc":
-                normalized.append({
-                    "type": "crpc",
-                    "id": f"Section {item['section']}",
-                    "title": item["section_title"],
-                    "text": item["section_desc"]
-                })
-            elif source == "cpc":
-                normalized.append({
-                    "type": "cpc",
-                    "id": f"Section {item['section']}",
-                    "title": item["title"],
-                    "text": item["description"]
-                })
-            elif source == "ida":
-                normalized.append({
-                    "type": "ida",
-                    "id": f"Section {item['section']}",
-                    "title": item["title"],
-                    "text": item["description"]
-                })
-            elif source == "mva":
-                normalized.append({
-                    "type": "mva",
-                    "id": f"Section {item['section']}",
-                    "title": item["title"],
-                    "text": item["description"]
-                })
-        except:
-            continue
+        number = item["article" if is_article else "section"]
+        citation = f"{'Article' if is_article else 'Section'} {number}"
+        normalized.append({
+            "type": source,
+            "id": citation,
+            "title": item["section_title" if legacy_fields else "title"] or "",
+            "text": item["section_desc" if legacy_fields else "description"],
+        })
     return normalized
 
 
+def load_corpus(directory=DATA_DIR):
+    records = []
+    for source in SOURCES:
+        with (directory / f"{source}.json").open(encoding="utf-8") as f:
+            records.extend(normalize_data(json.load(f), source))
+    return records
+
+
 if __name__ == "__main__":
-    client.recreate_collection(
-        collection_name=COLLECTION_NAME,
-        vectors_config=VectorParams(
-            size=1024,
-            distance=Distance.COSINE
-        )
-    )
-    print("Collection reset complete")
-   
+    from qdrant_client.models import VectorParams, Distance
+    from langchain_experimental.text_splitter import SemanticChunker
+    from langchain_huggingface import HuggingFaceEmbeddings
 
-    all_data = []
+    from app.models.embedding import EmbeddingModel
+    from app.services.vector_store import client
+    from app.utils.config import COLLECTION_NAME
 
-    files = [
-        ("constitution.json", "constitution"),
-        ("bns.json", "bns"),
-        ("crpc.json", "crpc"),
-        ("cpc.json", "cpc"),
-        ("ida.json", "ida"),
-        ("mva.json", "mva"),
-    ]
-
-    for file_name, source in files:
-        try:
-            with open(f"data/{file_name}", "r") as f:
-                data = json.load(f)
-                normalized = normalize_data(data, source)
-                all_data.extend(normalized)
-        except:
-            print(f"Skipping {file_name}")
-
-  
+    all_data = load_corpus()
     print("Loading embedding model...")
     hf_embeddings = HuggingFaceEmbeddings(
     model_name="BAAI/bge-large-en-v1.5" 
@@ -120,7 +70,8 @@ if __name__ == "__main__":
         chunks = get_semantic_chunks(item["text"], chunker)
 
         for chunk in chunks:
-            enriched_text = f"passage: {item['id']}: {item['title']}. {chunk}"
+            title = item["title"]
+            enriched_text = f"passage: {item['id']}: {title + '. ' if title else ''}{chunk}"
             processed_data.append({
                 "type": item["type"],
                 "id": item["id"],
@@ -155,6 +106,15 @@ if __name__ == "__main__":
         }
         for i, (item, vector) in enumerate(zip(processed_data, vectors))
     ]
+
+    client.recreate_collection(
+        collection_name=COLLECTION_NAME,
+        vectors_config=VectorParams(
+            size=1024,
+            distance=Distance.COSINE
+        )
+    )
+    print("Collection reset complete")
 
     print("Uploading to Qdrant...")
 

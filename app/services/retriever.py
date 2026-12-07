@@ -1,8 +1,12 @@
-from app.models.embedding import EmbeddingModel
+import re
+from functools import cache
 from app.services.vector_store import client
 from app.utils.config import COLLECTION_NAME
 
-embedder = EmbeddingModel()
+@cache
+def get_embedder():
+    from app.models.embedding import EmbeddingModel
+    return EmbeddingModel()
 
 
 LAW_BOOST        = 1.5  
@@ -142,6 +146,7 @@ def fetch_results(original_query: str, enriched_query: str, fetch_limit: int) ->
     """Embed both queries, run vector search for each, then merge results.
     When the same chunk appears in both result sets, keep the higher score."""
 
+    embedder = get_embedder()
     vec_enriched = embedder.encode([f"query: {enriched_query}"])[0]
     vec_original = embedder.encode([f"query: {original_query}"])[0]
 
@@ -160,7 +165,7 @@ def fetch_results(original_query: str, enriched_query: str, fetch_limit: int) ->
     # Deduplicate: for each unique chunk keep only the highest score
     best = {}
     for hit in hits_enriched + hits_original:
-        key = (hit.payload.get("id"), hit.payload.get("text", "")[:50])
+        key = hit.id
         if key not in best or hit.score > best[key].score:
             best[key] = hit
 
@@ -182,7 +187,7 @@ def rerank_by_keywords(results: list, query: str) -> list:
 
         # Extra bonus if the chunk's id is mentioned directly in the query
         chunk_id = (hit.payload.get("id") or "").lower()
-        if chunk_id in query:
+        if chunk_id and re.search(rf"(?<!\w){re.escape(chunk_id)}(?!\w)", query):
             hit.score += KEYWORD_BOOST * 2
 
     return results

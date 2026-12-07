@@ -1,4 +1,5 @@
 import asyncio
+from httpx import HTTPStatusError
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -56,6 +57,10 @@ async def chat(req: ChatRequest):
 
     except asyncio.TimeoutError:
         raise HTTPException(status_code=504, detail=f"Agent timed out after {AGENT_TIMEOUT}s")
+    except HTTPStatusError as e:
+        if e.response.status_code == 429:
+            raise HTTPException(status_code=429, detail="Model rate limit reached") from e
+        raise HTTPException(status_code=502, detail="Model request failed") from e
     except Exception as e:
         print(f"[chat] ERROR: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Chat request failed")

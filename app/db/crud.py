@@ -42,7 +42,7 @@ def get_chat_history(user_id: str, limit: int = 20) -> list:
 
 def _cache_key(query: str) -> str:
     """Stable cache key from query text."""
-    return "lexai:query:" + hashlib.sha256(query.strip().lower().encode()).hexdigest()
+    return "lexai:v2:query:" + hashlib.sha256(query.strip().lower().encode()).hexdigest()
 
 
 def get_cached_response(query: str) -> str | None:

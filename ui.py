@@ -1,4 +1,5 @@
 import html
+import os
 import markdown as mdlib
 import streamlit as st
 import requests
@@ -611,10 +612,11 @@ def ask(query: str):
 
     try:
         res = requests.post(
-            "http://backend:8001/chat",
+            os.getenv("BACKEND_URL", "http://127.0.0.1:8001").rstrip("/") + "/chat",
             json={"message": clean_query},
             timeout=120,
         )
+        res.raise_for_status()
         answer = res.json().get("response", "Sorry, I could not get a response.")
 
     except requests.exceptions.ConnectionError:
